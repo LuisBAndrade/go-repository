@@ -5,22 +5,25 @@ import (
 	"net/url"
 )
 
-func crawlPage(rawBaseURL, rawCurrentURL string, pages map[string]int) {
+func (cfg *config) crawlPage(rawCurrentURL string) {
+	cfg.concurrencyControl <- struct{}{}
+	defer func() {
+		<-cfg.concurrencyControl
+		cfg.wg.Done()
+	}()
+
+	if cfg.pagesLen() >= cfg.maxPages {
+		return 
+	}
+
 	currentURL, err := url.Parse(rawCurrentURL)
 	if err != nil {
 		fmt.Printf("Error - crawlPage: couldn't parse URL '%s': %v\n", rawCurrentURL, err)
 		return
 	}
 
-	parsedURL, err := url.Parse(rawBaseURL)
-	if err != nil {
-		fmt.Printf("Error - crawlPage: couldn't parse URL '%s': %v\n", rawBaseURL, err)
-		return
-	}
-
-	// skip other websites
-	if currentURL.Hostname() != parsedURL.Hostname() {
-		return
+	if currentURL.Hostname() != cfg.baseURL.Hostname() {
+		return 
 	}
 
 	normalizedURL, err := normalizeURL(rawCurrentURL)
@@ -29,14 +32,10 @@ func crawlPage(rawBaseURL, rawCurrentURL string, pages map[string]int) {
 		return
 	}
 
-	// increment if visited
-	if _, visited := pages[normalizedURL]; visited {
-		pages[normalizedURL]++
-		return
+	isFirst := cfg.addPageVisit(normalizedURL)
+	if !isFirst {
+		return 
 	}
-
-	// mark as visited
-	pages[normalizedURL] = 1
 
 	fmt.Printf("crawling %s\n", rawCurrentURL)
 
@@ -46,13 +45,11 @@ func crawlPage(rawBaseURL, rawCurrentURL string, pages map[string]int) {
 		return
 	}
 
-	nextURLs, err := getURLsFromHTML(htmlBody, parsedURL)
-	if err != nil {
-		fmt.Printf("Error - getURLsFromHTML: %v", err)
-		return
-	}
+	pageData := extractPageData(htmlBody, rawCurrentURL)
+	cfg.setPageData(normalizedURL, pageData)
 
-	for _, nextURL := range nextURLs {
-		crawlPage(rawBaseURL, nextURL, pages)
+	for _, nextURL := range pageData.OutgoingLinks {
+		cfg.wg.Add(1)
+		go cfg.crawlPage(nextURL)
 	}
 }
