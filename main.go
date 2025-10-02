@@ -1,55 +1,18 @@
 package main
 
 import (
-	"fmt"
-	"os"
-	"strconv"
+
+	"github.com/gin-gonic/gin"
 )
 
 func main() {
-	if len(os.Args) < 4 {
-		fmt.Println("no enough arguments provided")
-		fmt.Println("usage: crawler <baseURL> <maxConcurrency> <maxPages>")
-		os.Exit(1)
-	}
-	if len(os.Args) > 4 {
-		fmt.Println("too many arguments provided")
-		os.Exit(1)
-	}
+	r := gin.Default()
 
-	rawBaseURL := os.Args[1]
-	maxConcurrencyString := os.Args[2]
-	maxPagesString := os.Args[3]
 
-	maxConcurrency, err := strconv.Atoi(maxConcurrencyString)
-	if err != nil {
-		fmt.Printf("Error - maxConcurrency: %v", err)
-		return
-	}
-	maxPages, err := strconv.Atoi(maxPagesString)
-	if err != nil {
-		fmt.Printf("Error - maxPages: %v", err)
-		return
-	}
+	r.POST("/crawl", handleStartCrawl)
+	r.GET("/status/:jobId", handleJobStatus)
+	r.GET("/results/:jobId", handleJobResults)
+	r.GET("/results/:jobId/json", handleJobResults)
 
-	cfg, err := configure(rawBaseURL, maxConcurrency, maxPages)
-	if err != nil {
-		fmt.Printf("Error - configure: %v", err)
-		return
-	}
-
-	fmt.Printf("starting crawl of: %s...\n", rawBaseURL)
-
-	cfg.wg.Add(1)
-	go cfg.crawlPage(rawBaseURL)
-	cfg.wg.Wait()
-
-	
-	err = writeCSVReport(cfg.pages, "report.csv")
-	if err != nil {
-		fmt.Printf("Error writing CSV report: %v\n", err)
-		return
-	}
-
-	fmt.Println("✅ Crawl completed. Results exported to report.csv")
+	r.Run(":8080")
 }
