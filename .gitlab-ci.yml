@@ -1,0 +1,99 @@
+stages:
+  - test
+  - build
+  - deploy-dev
+  - deploy-staging
+  - deploy-prod 
+
+variables:
+  DOCKER_DRIVER: overlay2
+  DOCKER_TLS_CERTDIR: "/certs"
+  GCP_REGION: us-central1
+  IMAGE_NAME: us-central1-docker.pkg.dev/$GCP_PROJECT_ID/web_crawler/web_crawler
+  IMAGE_TAG: $CI_COMMIT_SHORT_SHA
+  GKE_CLUSTER_NAME: web-crawler-gke 
+
+test:
+  stage: test
+  image: golang:1.23.1-alpine
+  script:
+    - echo "Running Go unit tests"
+    - go mod download
+    - go test -v ./...
+  only:
+    - merge_requests
+    - branches
+
+build:
+  stage: build
+  image: docker:24-dind
+  services:
+    - docker:24-dind
+  before_script:
+    - echo "$GCP_SERVICE_KEY" | base64 -d > ${HOME}/gcp-key.json
+    - gcloud auth activate-service-account --key-file ${HOME}/gcp-key.json
+    - gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
+  script:
+    - echo "Building the docker image..."
+    - docker build -t $IMAGE_NAME:$IMAGE_TAG .
+    - docker push $IMAGE_NAME:$IMAGE_TAG
+    - echo "Pushed image to Artifact Registry: $IMAGE_NAME:$IMAGE_TAG"
+  only:
+    - main
+    - develop
+
+deploy-dev:
+  stage: deploy-dev
+  image: google/cloud-sdk:alpine
+  before_script:
+    - echo "$GCP_SERVICE_KEY" | base64 -d > ${HOME}/gcp-key.json
+    - gcloud auth activate-service-account --key-file ${HOME}/gcp-key.json
+    - gcloud config set project $GCP_PROJECT_ID
+    - gcloud container clusters get-credentials $GKE_CLUSTER_NAME --zone $GCP_REGION-c
+  script:
+    - echo "Deploying to Development..."
+    - kubectl set image deployment/web-crawler crawler=$IMAGE_NAME:$IMAGE_TAG -n dev
+    - kubectl rollout status deployment/web-crawler -n dev
+  environment:
+    name: development
+    url: http://dev.crawler.example.com 
+  only:
+    - develop
+
+deploy-staging:
+  stage: deploy-staging 
+  image: google/cloud-sdk:alpine
+  before_script:
+    - echo "$GCP_SERVICE_KEY" | base64 -d > ${HOME}/gcp-key.json
+    - gcloud auth activate-service-account --key-file ${HOME}/gcp-key.json
+    - gcloud config set project $GCP_PROJECT_ID
+    - gcloud container clusters get-credentials $GKE_CLUSTER_NAME --zone $GCP_REGION-c 
+  script:
+    - echo "Deploying to Staging..."
+    - kubectl set image deployment/web-crawler crawler=$IMAGE_NAME:$IMAGE_TAG -n staging
+    - kubectl rollout status deployment/web-crawler -n staging
+  environment:
+    name: staging
+    url: http://staging.crawler.example.com
+  only:
+    - main
+  when: manual
+
+deploy-prod:
+  stage: deploy-prod
+  image: google/cloud-sdk:alpine
+  before_script:
+    - echo "$GCP_SERVICE_KEY" | base64 -d > ${HOME}/gcp-key.json
+    - gcloud auth activate-service-account --key-file ${HOME}/gcp-key.json
+    - gcloud config set project $GCP_PROJECT_ID
+    - gcloud container clusters get-credentials $GKE_CLUSTER_NAME --zone $GCP_REGION-c 
+  script:
+    - echo "Deploying to Production..."
+    - kubectl set image deployment/web-crawler crawler=$IMAGE_NAME:$IMAGE_TAG -n production
+    - kubectl rollout status deployment/web-crawler -n production
+  environment:
+    name: production
+    url: http://crawler.example.com
+  only:
+    - main
+  when: manual
