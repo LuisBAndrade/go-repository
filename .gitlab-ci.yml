@@ -34,10 +34,10 @@ build:
     - gcloud auth activate-service-account --key-file ${HOME}/gcp-key.json
     - gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
   script:
-    - echo "Building the docker image..."
+    - echo "🏗️ Building Docker image..."
     - docker build -t $IMAGE_NAME:$IMAGE_TAG .
     - docker push $IMAGE_NAME:$IMAGE_TAG
-    - echo "Pushed image to Artifact Registry: $IMAGE_NAME:$IMAGE_TAG"
+    - echo "✅ Pushed image to Artifact Registry: $IMAGE_NAME:$IMAGE_TAG"
   only:
     - main
     - develop
