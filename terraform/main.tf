@@ -83,3 +83,25 @@ resource "google_container_node_pool" "primary_nodes" {
     max_node_count = 3
   }
 }
+
+resource "google_artifact_registry_repository" "web_crawler" {
+    location = var.region
+    repository_id = "web-crawler"
+    description = "Docker repository for web crawler application"
+    format = "Docker"
+
+    cleanup_policies {
+        id = "delete-old-images"
+        action = "DELETE"
+        condition {
+            tag_state = "UNTAGGED"
+            older_than = "2592000s"
+        }
+    }
+}
+resource "google_artifact_registry_repository_iam_member" "cicd_writer" {
+    location = google_artifact_registry_repository.web_crawler.location
+    repository = google_artifact_registry_repository.web_crawler.name
+    role = "roles/artifactregistry.writer"
+    member = "serviceAccount:crawler-cicd@go-web-crawler-24.iam.gserviceaccount.com"
+}
